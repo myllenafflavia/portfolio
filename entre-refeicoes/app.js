@@ -31,7 +31,8 @@ const defaults = () => ({
 });
 let S = load();
 function load() { try { return Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY)) || {}); } catch { return defaults(); } }
-function save() { localStorage.setItem(KEY, JSON.stringify(S)); if (typeof syncSoon === 'function') syncSoon(); }
+const store = { set(v) { try { localStorage.setItem(KEY, v); } catch {} }, del() { try { localStorage.removeItem(KEY); } catch {} } };
+function save() { store.set(JSON.stringify(S)); if (typeof syncSoon === 'function') syncSoon(); }
 const ui = { tab: 'day', sub: null };
 
 /* ---------- utilitários de dados ---------- */
@@ -63,6 +64,9 @@ function render() {
 }
 const go = (tab, sub = null) => { ui.tab = tab; ui.sub = sub; render(); window.scrollTo(0, 0); };
 function sheet(html) { const s = $('#sheet'); s.hidden = false; s.innerHTML = `<div class="in" role="dialog" aria-modal="true">${html}</div>`; }
+let pendingConfirm = null;
+const notice = m => sheet(`<p>${esc(m)}</p><button data-a="close">Ok</button>`);
+const confirmBox = (m, fn) => { pendingConfirm = fn; sheet(`<p>${esc(m)}</p><div class="row"><button class="ghost" data-a="close">Cancelar</button><button class="terra" data-a="doconfirm">Confirmar</button></div>`); };
 const closeSheet = () => { $('#sheet').hidden = true; $('#sheet').innerHTML = ''; };
 const rng = (id, label, v = 0, hint = '') => `<label>${label} <b id="${id}v">${v}</b>${hint ? `<span class="muted small"> ${hint}</span>` : ''}<input type="range" min="0" max="10" value="${v}" name="${id}" oninput="document.getElementById('${id}v').textContent=this.value"></label>`;
 
@@ -88,7 +92,7 @@ function onboarding() {
 }
 function obNext() {
   const step = ui.ob || 0;
-  if (step === 0) { if (!$('#consent').checked) { alert('Para continuar, confirme o consentimento de armazenamento local.'); return; } S.consent = true; }
+  if (step === 0) { if (!$('#consent').checked) { notice('Para continuar, confirme o consentimento de armazenamento local.'); return; } S.consent = true; }
   if (step === 1) { S.name = $('#obname').value.trim(); S.routine.wake = $('#obwake').value; S.routine.sleep = $('#obsleep').value; document.querySelectorAll('[data-meal]').forEach(i => { const m = S.routine.meals.find(x => x.id === i.dataset.meal); if (m && i.value) m.time = i.value; }); }
   if (step === 3) { S.onboarded = true; ui.ob = 0; save(); go('day'); return; }
   ui.ob = step + 1; save(); render(); window.scrollTo(0, 0);
@@ -337,12 +341,12 @@ function sheetTabs() {
   };
 }
 async function syncSheets(manual) {
-  const g = S.gsheets || {}; if (!g.url || !g.token) return;
+  const g = S.gsheets || {}; if (!g.url || !g.token) return manual ? 'Preencha a URL e o token primeiro.' : undefined;
   try {
     await fetch(g.url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token: g.token, tabs: sheetTabs() }) });
-    S.gsheets.last = new Date().toLocaleString('pt-BR'); localStorage.setItem(KEY, JSON.stringify(S));
-    if (manual) alert('Enviado. Confira a planilha em alguns segundos.');
-  } catch { if (manual) alert('Não consegui enviar. Verifique a URL e a conexão.'); }
+    S.gsheets.last = new Date().toLocaleString('pt-BR'); store.set(JSON.stringify(S));
+    return 'Enviado. Confira a planilha em alguns segundos.';
+  } catch { return 'Não consegui enviar. Verifique a URL e a conexão (esta versão de visualização pode bloquear o envio).'; }
 }
 let syncT; const syncSoon = () => { if (S.gsheets && S.gsheets.auto) { clearTimeout(syncT); syncT = setTimeout(() => syncSheets(false), 4000); } };
 
@@ -372,7 +376,8 @@ document.addEventListener('click', e => {
     tab: () => go(b.dataset.k), obnext: obNext, obprev: () => { ui.ob = Math.max(0, (ui.ob || 0) - 1); render(); },
     close: closeSheet, back: () => go(ui.tab), chat: () => go(ui.tab, 'chat'), settings: () => sheet(settings()), hard: () => sheet(hardMenu()),
     hardpick: () => sheet(hardStep(b.dataset.k)), addmeal: () => sheet(mealForm()), editmeal: () => sheet(mealForm(S.meals.find(m => m.id === id))),
-    delmeal: () => { if (confirm('Excluir este registro?')) { S.meals = S.meals.filter(m => m.id !== id); save(); render(); } },
+    delmeal: () => confirmBox('Excluir este registro?', () => { S.meals = S.meals.filter(m => m.id !== id); save(); render(); }),
+    doconfirm: () => { const f = pendingConfirm; pendingConfirm = null; closeSheet(); if (f) f(); },
     checkin: () => sheet(checkinForm()), hungerform: () => sheet(hungerForm()), epform: () => sheet(episodeForm()),
     delhunger: () => { S.hunger = S.hunger.filter(x => x.id !== id); save(); render(); }, delep: () => { S.episodes = S.episodes.filter(x => x.id !== id); save(); render(); },
     adddelivery: () => sheet(deliveryForm()), rmfood: () => { S.foods[b.dataset.c] = S.foods[b.dataset.c].filter(x => x !== b.dataset.n); save(); render(); },
@@ -383,9 +388,9 @@ document.addEventListener('click', e => {
     delweight: () => { S.weights.pop(); save(); render(); }, ask: () => ask(b.dataset.q), chatclear: () => { S.chat = []; save(); render(); },
     rmmeal: () => { S.routine.meals = S.routine.meals.filter(m => m.id !== id); save(); sheet(settings()); },
     addrt: () => { S.routine.meals.push({ id: uid(), type: 'Lanche da manhã', time: '10:00' }); save(); sheet(settings()); },
-    export: () => { const u = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' })); const l = document.createElement('a'); l.href = u; l.download = 'entre-refeicoes-' + dstr() + '.json'; l.click(); URL.revokeObjectURL(u); },
-    gsnow: async () => { const f = $('[data-form=gs]'); saveGs(f); await syncSheets(true); sheet(settings()); },
-    wipe: () => { if (confirm('Apagar todos os seus dados deste aparelho? Isso não pode ser desfeito.')) { localStorage.removeItem(KEY); S = defaults(); ui.ob = 0; closeSheet(); render(); } }
+    export: async () => { const j = JSON.stringify(S, null, 2); try { await navigator.clipboard.writeText(j); notice('Seus dados foram copiados. Cole em um arquivo de texto para guardar.'); return; } catch {} const u = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' })); const l = document.createElement('a'); l.href = u; l.download = 'entre-refeicoes-' + dstr() + '.json'; l.click(); URL.revokeObjectURL(u); },
+    gsnow: async () => { const f = $('[data-form=gs]'); saveGs(f); notice(await syncSheets(true)); },
+    wipe: () => confirmBox('Apagar todos os seus dados deste aparelho? Isso não pode ser desfeito.', () => { store.del(); S = defaults(); ui.ob = 0; render(); })
   };
   if (A[a]) { if (b.tagName === 'INPUT') { A[a](); } else A[a](); }
 });
@@ -431,7 +436,7 @@ function genShop() {
   const have = new Set(S.shopping.map(i => i.name.toLowerCase())), cat = n => (allFoods().find(f => f.n.toLowerCase() === n.toLowerCase()) || {}).c || 'Outros';
   let add = 0;
   DAYS.forEach(([k]) => { const p = S.plan[k] || {}; [p.lunch, p.snack, p.dinner].filter(Boolean).forEach(txt => txt.split(/[+,]/).map(s => s.trim()).filter(Boolean).forEach(n => { if (!have.has(n.toLowerCase())) { have.add(n.toLowerCase()); S.shopping.push({ id: uid(), name: n, qty: '', cat: cat(n), ess: false, done: false }); add++; } })); });
-  save(); ui.org = 'shop'; render(); if (!add) alert('Nada novo para adicionar — preencha o planejamento da semana primeiro.');
+  save(); ui.org = 'shop'; render(); if (!add) notice('Nada novo para adicionar — preencha o planejamento da semana primeiro.');
 }
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
