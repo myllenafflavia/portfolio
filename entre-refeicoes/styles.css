@@ -48,3 +48,4 @@ nav.hide{display:none}
 details{margin:8px 0}summary{cursor:pointer;color:var(--deep);font-weight:500}
 .banner{background:var(--sand);border-radius:12px;padding:10px 12px;font-size:13px;color:#555}
 @media(min-width:900px){#app{padding-top:36px}}
+#status{position:fixed;top:6px;right:8px;font-size:11px;color:#6b6f66;background:var(--cream);padding:2px 8px;border-radius:10px;z-index:4;opacity:.9}

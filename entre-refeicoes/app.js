@@ -29,10 +29,11 @@ const defaults = () => ({
   meals: [], checkins: [], hunger: [], episodes: [], delivery: [], snackLog: [], weights: [], milestones: {},
   plan: {}, shopping: [], chat: []
 });
+const GAS = typeof google !== 'undefined' && !!(google.script && google.script.run);
 let S = load();
 function load() { try { return Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY)) || {}); } catch { return defaults(); } }
 const store = { set(v) { try { localStorage.setItem(KEY, v); } catch {} }, del() { try { localStorage.removeItem(KEY); } catch {} } };
-function save() { store.set(JSON.stringify(S)); if (typeof syncSoon === 'function') syncSoon(); }
+function save() { S.updatedAt = Date.now(); store.set(JSON.stringify(S)); pushRemote(); if (typeof syncSoon === 'function') syncSoon(); }
 const ui = { tab: 'day', sub: null };
 
 /* ---------- utilitários de dados ---------- */
@@ -323,6 +324,21 @@ function assistant(q) {
 function ask(q) { S.chat.push({ r: 'u', t: q }, { r: 'a', t: assistant(q) }); S.chat = S.chat.slice(-60); save(); render(); }
 
 
+/* ---------- Apps Script: a planilha é o banco de dados ---------- */
+function setStatus(t) { let e = $('#status'); if (!e) { e = document.createElement('div'); e.id = 'status'; e.setAttribute('role', 'status'); document.body.appendChild(e); } e.textContent = t; }
+let remoteT;
+function pushRemote() {
+  if (!GAS) return; clearTimeout(remoteT); setStatus('salvando…');
+  remoteT = setTimeout(() => google.script.run.withSuccessHandler(() => setStatus('salvo na planilha')).withFailureHandler(() => setStatus('não consegui salvar na planilha')).saveAll(JSON.stringify(S), sheetTabs()), 1500);
+}
+function boot() {
+  render(); if (!GAS) return; setStatus('carregando da planilha…');
+  google.script.run.withSuccessHandler(txt => {
+    try { const r = txt ? JSON.parse(txt) : null; if (r && (r.updatedAt || 0) >= (S.updatedAt || 0)) { S = Object.assign(defaults(), r); store.set(JSON.stringify(S)); render(); setStatus('dados carregados da planilha'); }
+      else if (S.onboarded) { pushRemote(); } else setStatus('pronto'); } catch { setStatus('pronto'); }
+  }).withFailureHandler(() => setStatus('sem conexão com a planilha')).loadState();
+}
+
 /* ---------- Google Sheets (opcional) ---------- */
 function sheetTabs() {
   const L = a => Array.isArray(a) ? a.join('; ') : (a ?? '');
@@ -372,7 +388,7 @@ function settings() {
   <button type="button" class="soft sm" data-a="addrt">+ refeição prevista</button>
   <h3 style="margin-top:14px">Preferências e restrições</h3><textarea name="restr" rows="4">${esc(S.restrictions.join('\n'))}</textarea><p class="muted small">Uma por linha.</p>
   <div class="row"><button type="button" class="ghost" data-a="close">Cancelar</button><button>Salvar</button></div></form>
-  <h3 style="margin-top:20px">Google Sheets</h3><form data-form="gs">
+  ${GAS ? '<h3 style="margin-top:20px">Planilha</h3><p class="small muted">Seus registros são salvos automaticamente na planilha ligada a este app.</p>' : `  <h3 style="margin-top:20px">Google Sheets</h3><form data-form="gs">
   <p class="small muted">Opcional. Envia seus registros (dados sensíveis de saúde) para uma planilha sua. Só ative se a planilha for privada.</p>
   <label>ID da planilha (se estiver usando o conector do Google Sheets do Claude)<input name="sid" value="${esc((S.gsheets || {}).sid)}" placeholder="trecho entre /d/ e /edit no link"></label>
   <p class="small muted">Ou, fora do Claude, use Apps Script:</p>
@@ -380,7 +396,7 @@ function settings() {
   <label>Token<input name="token" type="password" autocomplete="off" value="${esc((S.gsheets || {}).token)}"></label>
   <label class="chk"><input type="checkbox" name="auto" ${(S.gsheets || {}).auto ? 'checked' : ''}> Enviar automaticamente após cada registro</label>
   <p class="small muted">${(S.gsheets || {}).last ? 'Último envio: ' + esc(S.gsheets.last) : 'Nada enviado ainda.'}</p>
-  <div class="grid"><button class="soft">Salvar</button><button type="button" class="ghost" data-a="gsnow">Enviar agora</button></div></form>
+  <div class="grid"><button class="soft">Salvar</button><button type="button" class="ghost" data-a="gsnow">Enviar agora</button></div></form>`}
   <h3 style="margin-top:20px">Seus dados</h3><p class="small muted">Sem o envio ao Google Sheets ativado, tudo fica só neste aparelho. Notificações push ainda não estão disponíveis nesta versão.</p>
   <div class="grid"><button class="soft" data-a="export">Exportar (JSON)</button><button class="terra" data-a="wipe">Apagar tudo</button></div>`;
 }
@@ -457,4 +473,4 @@ function genShop() {
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
-render();
+boot();
