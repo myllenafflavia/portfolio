@@ -31,7 +31,7 @@ const defaults = () => ({
 });
 let S = load();
 function load() { try { return Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY)) || {}); } catch { return defaults(); } }
-function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+function save() { localStorage.setItem(KEY, JSON.stringify(S)); if (typeof syncSoon === 'function') syncSoon(); }
 const ui = { tab: 'day', sub: null };
 
 /* ---------- utilitários de dados ---------- */
@@ -318,6 +318,34 @@ function assistant(q) {
 }
 function ask(q) { S.chat.push({ r: 'u', t: q }, { r: 'a', t: assistant(q) }); S.chat = S.chat.slice(-60); save(); render(); }
 
+
+/* ---------- Google Sheets (opcional) ---------- */
+function sheetTabs() {
+  const L = a => Array.isArray(a) ? a.join('; ') : (a ?? '');
+  const t = (head, rows) => [head, ...rows];
+  const plan = Object.entries(S.plan).flatMap(([k, p]) => [[k, p.lunch || '', p.snack || '', p.dinner || '', p.shared ? 'sim' : '', p.easy ? 'sim' : '']]);
+  return {
+    'Refeições': t(['data','hora','tipo','alimentos','fome antes (0-10)','satisfação (0-10)','observações'], S.meals.map(m => [m.date, m.time, m.type, L(m.foods), m.hungerBefore ?? '', m.satisfaction ?? '', m.note || ''])),
+    'Fome e saciedade': t(['data','hora','fome','vontade de comer','medo de sentir fome','estômago confortável','satisfação','plenitude','desconforto','emoção','contexto','pensamentos'], S.hunger.map(h => [h.date, h.time, h.hunger, h.craving, h.fear, h.comfort, h.satisf, h.fullness, h.discomfort, h.emotion, h.context, h.thoughts])),
+    'Refeições difíceis': t(['data','descrição','perdi o controle','dificuldade de parar','fome física','muito gostosa','medo de fome depois','antes','depois'], S.episodes.map(e => [e.date, e.kind, e.lost, e.stop, e.phys, e.tasty, e.fear, e.before, e.after])),
+    'Check-ins': t(['data','humor','disposição','cansaço','fome','estresse','qualidade do dia'], S.checkins.map(c => [c.date, c.mood, c.energy, c.tired, c.hunger, c.stress, c.day])),
+    'Delivery': t(['data','contexto','planejado'], S.delivery.map(d => [d.date, d.context, d.planned ? 'sim' : 'não'])),
+    'Plano semanal': t(['dia','almoço','lanche','jantar','jantar compartilhado','baixa disposição'], plan),
+    'Compras': t(['item','quantidade','categoria','essencial','comprado'], S.shopping.map(i => [i.name, i.qty, i.cat, i.ess ? 'sim' : '', i.done ? 'sim' : ''])),
+    'Lanche pronto': t(['data','pronto'], S.snackLog.map(x => [x.date, x.has ? 'sim' : 'não'])),
+    'Peso': t(['data','kg'], S.weights.map(w => [w.date, w.kg]))
+  };
+}
+async function syncSheets(manual) {
+  const g = S.gsheets || {}; if (!g.url || !g.token) return;
+  try {
+    await fetch(g.url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token: g.token, tabs: sheetTabs() }) });
+    S.gsheets.last = new Date().toLocaleString('pt-BR'); localStorage.setItem(KEY, JSON.stringify(S));
+    if (manual) alert('Enviado. Confira a planilha em alguns segundos.');
+  } catch { if (manual) alert('Não consegui enviar. Verifique a URL e a conexão.'); }
+}
+let syncT; const syncSoon = () => { if (S.gsheets && S.gsheets.auto) { clearTimeout(syncT); syncT = setTimeout(() => syncSheets(false), 4000); } };
+
 /* ---------- ajustes ---------- */
 function settings() {
   return `<h2>Ajustes</h2><form data-form="settings"><label>Nome<input name="name" value="${esc(S.name)}"></label>
@@ -326,7 +354,14 @@ function settings() {
   <button type="button" class="soft sm" data-a="addrt">+ refeição prevista</button>
   <h3 style="margin-top:14px">Preferências e restrições</h3><textarea name="restr" rows="4">${esc(S.restrictions.join('\n'))}</textarea><p class="muted small">Uma por linha.</p>
   <div class="row"><button type="button" class="ghost" data-a="close">Cancelar</button><button>Salvar</button></div></form>
-  <h3 style="margin-top:20px">Seus dados</h3><p class="small muted">Tudo fica só neste aparelho. Notificações push ainda não estão disponíveis nesta versão.</p>
+  <h3 style="margin-top:20px">Google Sheets</h3><form data-form="gs">
+  <p class="small muted">Opcional. Envia seus registros (dados sensíveis de saúde) para uma planilha sua. Só ative se a planilha for privada. Veja os passos em <code>apps-script.gs</code>.</p>
+  <label>URL do app da Web<input name="url" inputmode="url" value="${esc((S.gsheets || {}).url)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
+  <label>Token<input name="token" type="password" autocomplete="off" value="${esc((S.gsheets || {}).token)}"></label>
+  <label class="chk"><input type="checkbox" name="auto" ${(S.gsheets || {}).auto ? 'checked' : ''}> Enviar automaticamente após cada registro</label>
+  <p class="small muted">${(S.gsheets || {}).last ? 'Último envio: ' + esc(S.gsheets.last) : 'Nada enviado ainda.'}</p>
+  <div class="grid"><button class="soft">Salvar</button><button type="button" class="ghost" data-a="gsnow">Enviar agora</button></div></form>
+  <h3 style="margin-top:20px">Seus dados</h3><p class="small muted">Sem o envio ao Google Sheets ativado, tudo fica só neste aparelho. Notificações push ainda não estão disponíveis nesta versão.</p>
   <div class="grid"><button class="soft" data-a="export">Exportar (JSON)</button><button class="terra" data-a="wipe">Apagar tudo</button></div>`;
 }
 
@@ -349,6 +384,7 @@ document.addEventListener('click', e => {
     rmmeal: () => { S.routine.meals = S.routine.meals.filter(m => m.id !== id); save(); sheet(settings()); },
     addrt: () => { S.routine.meals.push({ id: uid(), type: 'Lanche da manhã', time: '10:00' }); save(); sheet(settings()); },
     export: () => { const u = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' })); const l = document.createElement('a'); l.href = u; l.download = 'entre-refeicoes-' + dstr() + '.json'; l.click(); URL.revokeObjectURL(u); },
+    gsnow: async () => { const f = $('[data-form=gs]'); saveGs(f); await syncSheets(true); sheet(settings()); },
     wipe: () => { if (confirm('Apagar todos os seus dados deste aparelho? Isso não pode ser desfeito.')) { localStorage.removeItem(KEY); S = defaults(); ui.ob = 0; closeSheet(); render(); } }
   };
   if (A[a]) { if (b.tagName === 'INPUT') { A[a](); } else A[a](); }
@@ -377,9 +413,11 @@ document.addEventListener('submit', e => {
   if (kind === 'prep') { S.preps = S.preps || []; S.preps.unshift({ id: uid(), name: v('name'), made: v('made'), n: v('n'), exp: v('exp'), where: v('where') }); }
   if (kind === 'weight') { S.weights.push({ date: dstr(), kg: +v('kg') }); }
   if (kind === 'chat') { const q = v('q').trim(); if (q) { ask(q); return; } }
+  if (kind === 'gs') { saveGs(f); closeSheet(); }
   if (kind === 'settings') { S.name = v('name').trim(); S.routine.wake = v('wake'); S.routine.sleep = v('sleep'); S.restrictions = v('restr').split('\n').map(x => x.trim()).filter(Boolean); closeSheet(); }
   save(); render();
 });
+function saveGs(f) { const d = new FormData(f); S.gsheets = Object.assign(S.gsheets || {}, { url: d.get('url').trim(), token: d.get('token').trim(), auto: d.get('auto') === 'on' }); save(); }
 function checkinForm() {
   return `<h2>Check-in do dia</h2><form data-form="checkin"><label>Como estou<select name="mood">${['bem','tranquila','cansada','ansiosa','estressada','triste','irritada'].map(m => `<option>${m}</option>`).join('')}</select></label>
   ${rng('energy', 'Disposição física', 5)}${rng('tired', 'Cansaço', 5)}${rng('hunger', 'Fome agora')}${rng('stress', 'Estresse', 3)}${rng('day', 'Qualidade geral do dia', 5)}
