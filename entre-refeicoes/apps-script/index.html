@@ -165,7 +165,7 @@ function vDay() {
   <div class="grid"><button data-a="addmeal">+ Registrar refeição</button><button class="ghost" data-a="chat">Falar com o assistente</button></div>
   <div class="card"><h3>Próxima refeição</h3>${nm ? `<p><b>${esc(nm.type)}</b> · ${nm.time}</p><button class="soft sm" data-a="tab" data-k="org">Ver planejamento</button>` : '<p class="muted">Todas as refeições previstas já foram registradas.</p>'}
   ${hs !== null && hs >= 4 ? `<p class="small muted" style="margin-top:10px">Já faz cerca de ${Math.round(hs)}h desde o último registro. Se estiver com fome, vale comer algo — sem precisar esperar o horário.</p>` : ''}</div>
-  <div class="card"><h3>Linha do dia</h3>${S.routine.meals.length ? `<div class="tl">${S.routine.meals.slice().sort((a, b) => a.time.localeCompare(b.time)).map(p => { const r = today.find(m => m.type === p.type); return `<div class="it ${r ? 'done' : ''}"><div class="row"><span><b>${esc(p.type)}</b> <span class="muted">previsto ${p.time}</span></span>${r ? `<span class="chip on">${r.time}</span>` : ''}</div>${r ? `<div class="small muted">${esc(r.foods.join(', ') || 'sem detalhes')}${r.hungerBefore !== '' && r.hungerBefore != null ? ` · fome antes ${r.hungerBefore}/10` : ''}${r.satisfaction !== '' && r.satisfaction != null ? ` · satisfação ${r.satisfaction}/10` : ''}</div>` : ''}</div>`; }).join('')}${today.filter(m => !S.routine.meals.find(p => p.type === m.type)).map(r => `<div class="it done"><b>${esc(r.type)}</b> <span class="chip on">${r.time}</span><div class="small muted">${esc(r.foods.join(', '))}</div></div>`).join('')}</div>` : '<p class="muted">Sem rotina definida.</p>'}</div>
+  <div class="card"><h3>Linha do dia</h3>${S.routine.meals.length ? `<div class="tl">${S.routine.meals.slice().sort((a, b) => a.time.localeCompare(b.time)).map(p => { const r = today.find(m => m.type === p.type); return `<div class="it ${r ? 'done' : ''}"><div class="row"><span><b>${esc(p.type)}</b> <span class="muted">previsto ${p.time}</span></span>${r ? `<span class="chip on">${r.time}</span>` : ''}</div>${r ? `<div class="small muted">${esc(r.foods.join(', ') || 'sem detalhes')}${r.hungerBefore !== '' && r.hungerBefore != null ? ` · fome antes ${r.hungerBefore}/10` : ''}${r.satisfaction !== '' && r.satisfaction != null ? ` · satisfação ${r.satisfaction}/10` : ''}${r.guilt ? ` · culpa ${r.guilt}/10` : ''}</div>` : ''}</div>`; }).join('')}${today.filter(m => !S.routine.meals.find(p => p.type === m.type)).map(r => `<div class="it done"><b>${esc(r.type)}</b> <span class="chip on">${r.time}</span><div class="small muted">${esc(r.foods.join(', '))}</div></div>`).join('')}</div>` : '<p class="muted">Sem rotina definida.</p>'}</div>
   <div class="card"><h3>Check-in do dia</h3>${ci ? `<p class="muted">Registrado hoje: humor ${esc(ci.mood)}, cansaço ${ci.tired}/10, fome ${ci.hunger}/10.</p><button class="soft sm" data-a="checkin">Atualizar</button>` : `<p class="muted">Leva menos de um minuto. É opcional.</p><button class="soft" data-a="checkin">Fazer check-in</button>`}</div>
   <div class="card"><h3>Lanche de amanhã</h3><p class="muted">${hasSnack(dstr(addDays(1))) ? 'Você marcou que ele está pronto.' : 'Ainda não marcado.'}</p><button class="soft sm" data-a="snacktoggle">${hasSnack(dstr(addDays(1))) ? 'Desmarcar' : 'Já está pronto'}</button></div>
   <div class="card sand"><h3>Resumo do dia</h3>${daySummary()}</div>`;
@@ -201,6 +201,7 @@ function mealForm(m = {}) {
   <label>Outros alimentos / quantidades aproximadas<input name="extra" placeholder="ex.: 1 prato de arroz, suco" value="${esc((m.extra || ''))}"></label>
   ${rng('hungerBefore', 'Fome antes de comer', m.hungerBefore || 0, '(0 = nenhuma, 10 = muito intensa)')}
   ${rng('satisfaction', 'Satisfação depois', m.satisfaction || 0)}
+  ${rng('guilt', 'Culpa depois de comer', m.guilt || 0, '(0 = nenhuma). Opcional: serve para você enxergar o padrão, não para se cobrar.')}
   <label>Observações<textarea name="note" rows="2">${esc(m.note || '')}</textarea></label>
   <div class="row"><button type="button" class="ghost" data-a="close">Cancelar</button><button>Salvar</button></div></form>`;
 }
@@ -285,11 +286,12 @@ function vProgress() {
   const h14 = lastN(S.hunger, 14), fear = avg(h14.map(x => +x.fear)), intense = h14.filter(x => +x.hunger >= 7).length;
   const sat = avg(lastN(S.meals, 14).filter(m => m.satisfaction !== '' && m.satisfaction != null).map(m => +m.satisfaction));
   const snackDays = days7.filter(d => hasSnack(d)).length, planDays = DAYS.filter(([k]) => (S.plan[k] || {}).lunch || (S.plan[k] || {}).dinner).length;
+  const gl = avg(lastN(S.meals, 14).filter(m => m.guilt != null).map(m => +m.guilt));
   const w = S.weights.slice().sort((a, b) => a.date.localeCompare(b.date));
   return `<h1>Progresso</h1><p class="muted">Aqui o objetivo é enxergar tendências, não dar nota. Poucos registros dizem pouco — leia com calma.</p>
   <div class="card"><h3>Últimos 7 dias</h3>
   ${stat('Dias com 3+ refeições registradas', `${reg} de 7`, reg / 7)}${stat('Dias com lanche pronto', `${snackDays} de 7`, snackDays / 7)}${stat('Dias da semana com plano', `${planDays} de 7`, planDays / 7)}</div>
-  <div class="card"><h3>Últimos 14 dias</h3><p>Medo de sentir fome (média): <b>${fear == null ? '—' : fear.toFixed(1) + '/10'}</b></p><p>Registros de fome intensa: <b>${intense}</b></p><p>Satisfação média após comer: <b>${sat == null ? '—' : sat.toFixed(1) + '/10'}</b></p><p>Refeições difíceis relatadas: <b>${lastN(S.episodes, 14).length}</b></p><p class="small muted">Sem metas de redução: qualquer número aqui é só informação para conversar com sua equipe.</p></div>
+  <div class="card"><h3>Últimos 14 dias</h3><p>Medo de sentir fome (média): <b>${fear == null ? '—' : fear.toFixed(1) + '/10'}</b></p><p>Registros de fome intensa: <b>${intense}</b></p><p>Satisfação média após comer: <b>${sat == null ? '—' : sat.toFixed(1) + '/10'}</b></p><p>Culpa média depois de comer: <b>${gl == null ? '—' : gl.toFixed(1) + '/10'}</b></p><p>Refeições difíceis relatadas: <b>${lastN(S.episodes, 14).length}</b></p><p class="small muted">Sem metas de redução: qualquer número aqui é só informação para conversar com sua equipe.</p></div>
   <div class="card"><h3>Relatório da semana</h3>${weeklyReport()}</div>
   <div class="card"><h3>Marcos de autonomia</h3>${MILESTONES.map((m, i) => `<label class="chk"><input type="checkbox" data-a="mile" data-i="${i}" ${S.milestones[i] ? 'checked' : ''}> ${m}</label>`).join('')}</div>
   <div class="card"><div class="row"><h3>Peso (opcional)</h3><button class="soft sm" data-a="toggleweight">${S.goals.showWeight ? 'Ocultar' : 'Mostrar'}</button></div>
@@ -402,7 +404,7 @@ function sheetTabs() {
   const t = (head, rows) => [head, ...rows];
   const plan = Object.entries(S.plan).flatMap(([k, p]) => [[k, p.lunch || '', p.snack || '', p.dinner || '', p.shared ? 'sim' : '', p.easy ? 'sim' : '']]);
   return {
-    'Refeições': t(['data','hora','tipo','alimentos','fome antes (0-10)','satisfação (0-10)','observações'], S.meals.map(m => [m.date, m.time, m.type, L(m.foods), m.hungerBefore ?? '', m.satisfaction ?? '', m.note || ''])),
+    'Refeições': t(['data','hora','tipo','alimentos','fome antes (0-10)','satisfação (0-10)','observações','culpa depois (0-10)'], S.meals.map(m => [m.date, m.time, m.type, L(m.foods), m.hungerBefore ?? '', m.satisfaction ?? '', m.note || '', m.guilt ?? ''])),
     'Fome e saciedade': t(['data','hora','fome','vontade de comer','medo de sentir fome','estômago confortável','satisfação','plenitude','desconforto','emoção','contexto','pensamentos'], S.hunger.map(h => [h.date, h.time, h.hunger, h.craving, h.fear, h.comfort, h.satisf, h.fullness, h.discomfort, h.emotion, h.context, h.thoughts])),
     'Refeições difíceis': t(['data','descrição','perdi o controle','dificuldade de parar','fome física','muito gostosa','medo de fome depois','antes','depois'], S.episodes.map(e => [e.date, e.kind, e.lost, e.stop, e.phys, e.tasty, e.fear, e.before, e.after])),
     'Check-ins': t(['data','humor','disposição','cansaço','fome','estresse','qualidade do dia'], S.checkins.map(c => [c.date, c.mood, c.energy, c.tired, c.hunger, c.stress, c.day])),
@@ -494,7 +496,7 @@ document.addEventListener('submit', e => {
   const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault();
   const d = new FormData(f), v = n => d.get(n), kind = f.dataset.form;
   if (kind === 'meal') {
-    const rec = { id: v('id') || uid(), date: v('date'), type: v('type'), time: v('time'), foods: d.getAll('f'), extra: v('extra'), note: v('note'), hungerBefore: +v('hungerBefore'), satisfaction: +v('satisfaction') };
+    const rec = { id: v('id') || uid(), date: v('date'), type: v('type'), time: v('time'), foods: d.getAll('f'), extra: v('extra'), note: v('note'), hungerBefore: +v('hungerBefore'), satisfaction: +v('satisfaction'), guilt: +v('guilt') };
     if (rec.extra) rec.foods = [...rec.foods, rec.extra];
     const i = S.meals.findIndex(m => m.id === rec.id); if (i >= 0) S.meals[i] = rec; else S.meals.push(rec); closeSheet();
   }
