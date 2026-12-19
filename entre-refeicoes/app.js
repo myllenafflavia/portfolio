@@ -340,13 +340,27 @@ function sheetTabs() {
     'Peso': t(['data','kg'], S.weights.map(w => [w.date, w.kg]))
   };
 }
+const colL = n => String.fromCharCode(64 + n);
+async function syncViaConnector(mcp, g) {
+  const tabs = sheetTabs(); g.prev = g.prev || {};
+  for (const [name, rows] of Object.entries(tabs)) {
+    const w = rows[0].length, n = Math.max(rows.length, g.prev[name] || 0);
+    const values = Array.from({ length: n }, (_, i) => Array.from({ length: w }, (_, j) => (rows[i] && rows[i][j] != null) ? rows[i][j] : ''));
+    await mcp.callTool('Google Sheets', 'update_values', { spreadsheetId: g.sid, range: `'${name}'!A1:${colL(w)}${n}`, values });
+    g.prev[name] = rows.length;
+  }
+}
 async function syncSheets(manual) {
-  const g = S.gsheets || {}; if (!g.url || !g.token) return manual ? 'Preencha a URL e o token primeiro.' : undefined;
+  const g = S.gsheets || {};
   try {
-    await fetch(g.url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token: g.token, tabs: sheetTabs() }) });
+    let mcp = null;
+    if (g.sid && typeof claude !== 'undefined' && claude.use) mcp = await claude.use('mcp');
+    if (mcp) await syncViaConnector(mcp, g);
+    else if (g.url && g.token) await fetch(g.url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token: g.token, tabs: sheetTabs() }) });
+    else return manual ? 'Informe o ID da planilha (conector do Claude) ou a URL e o token (Apps Script).' : undefined;
     S.gsheets.last = new Date().toLocaleString('pt-BR'); store.set(JSON.stringify(S));
     return 'Enviado. Confira a planilha em alguns segundos.';
-  } catch { return 'Não consegui enviar. Verifique a URL e a conexão (esta versão de visualização pode bloquear o envio).'; }
+  } catch (e) { return 'Não consegui enviar' + (e && e.message ? ' (' + e.message + ')' : '') + '. Verifique os dados e a conexão.'; }
 }
 let syncT; const syncSoon = () => { if (S.gsheets && S.gsheets.auto) { clearTimeout(syncT); syncT = setTimeout(() => syncSheets(false), 4000); } };
 
@@ -359,7 +373,9 @@ function settings() {
   <h3 style="margin-top:14px">Preferências e restrições</h3><textarea name="restr" rows="4">${esc(S.restrictions.join('\n'))}</textarea><p class="muted small">Uma por linha.</p>
   <div class="row"><button type="button" class="ghost" data-a="close">Cancelar</button><button>Salvar</button></div></form>
   <h3 style="margin-top:20px">Google Sheets</h3><form data-form="gs">
-  <p class="small muted">Opcional. Envia seus registros (dados sensíveis de saúde) para uma planilha sua. Só ative se a planilha for privada. Veja os passos em <code>apps-script.gs</code>.</p>
+  <p class="small muted">Opcional. Envia seus registros (dados sensíveis de saúde) para uma planilha sua. Só ative se a planilha for privada.</p>
+  <label>ID da planilha (se estiver usando o conector do Google Sheets do Claude)<input name="sid" value="${esc((S.gsheets || {}).sid)}" placeholder="trecho entre /d/ e /edit no link"></label>
+  <p class="small muted">Ou, fora do Claude, use Apps Script:</p>
   <label>URL do app da Web<input name="url" inputmode="url" value="${esc((S.gsheets || {}).url)}" placeholder="https://script.google.com/macros/s/…/exec"></label>
   <label>Token<input name="token" type="password" autocomplete="off" value="${esc((S.gsheets || {}).token)}"></label>
   <label class="chk"><input type="checkbox" name="auto" ${(S.gsheets || {}).auto ? 'checked' : ''}> Enviar automaticamente após cada registro</label>
@@ -422,7 +438,7 @@ document.addEventListener('submit', e => {
   if (kind === 'settings') { S.name = v('name').trim(); S.routine.wake = v('wake'); S.routine.sleep = v('sleep'); S.restrictions = v('restr').split('\n').map(x => x.trim()).filter(Boolean); closeSheet(); }
   save(); render();
 });
-function saveGs(f) { const d = new FormData(f); S.gsheets = Object.assign(S.gsheets || {}, { url: d.get('url').trim(), token: d.get('token').trim(), auto: d.get('auto') === 'on' }); save(); }
+function saveGs(f) { const d = new FormData(f); S.gsheets = Object.assign(S.gsheets || {}, { sid: (d.get('sid') || '').trim(), url: d.get('url').trim(), token: d.get('token').trim(), auto: d.get('auto') === 'on' }); save(); }
 function checkinForm() {
   return `<h2>Check-in do dia</h2><form data-form="checkin"><label>Como estou<select name="mood">${['bem','tranquila','cansada','ansiosa','estressada','triste','irritada'].map(m => `<option>${m}</option>`).join('')}</select></label>
   ${rng('energy', 'Disposição física', 5)}${rng('tired', 'Cansaço', 5)}${rng('hunger', 'Fome agora')}${rng('stress', 'Estresse', 3)}${rng('day', 'Qualidade geral do dia', 5)}
