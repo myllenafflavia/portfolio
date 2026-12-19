@@ -126,7 +126,7 @@ let pendingConfirm = null;
 const notice = m => sheet(`<p>${esc(m)}</p><button data-a="close">Ok</button>`);
 const confirmBox = (m, fn) => { pendingConfirm = fn; sheet(`<p>${esc(m)}</p><div class="row"><button class="ghost" data-a="close">Cancelar</button><button class="terra" data-a="doconfirm">Confirmar</button></div>`); };
 const closeSheet = () => { $('#sheet').hidden = true; $('#sheet').innerHTML = ''; };
-const rng = (id, label, v = 0, hint = '') => `<label>${label} <b id="${id}v">${v}</b>${hint ? `<span class="muted small"> ${hint}</span>` : ''}<input type="range" min="0" max="10" value="${v}" name="${id}" oninput="document.getElementById('${id}v').textContent=this.value"></label>`;
+const rng = (id, label, v = 0, hint = '0 = nenhuma · 10 = máxima') => `<label>${label} <b id="${id}v">${v}</b>${hint ? `<span class="muted small"> ${hint}</span>` : ''}<input type="range" min="0" max="10" value="${v}" name="${id}" oninput="document.getElementById('${id}v').textContent=this.value"></label>`;
 
 /* ---------- onboarding ---------- */
 function onboarding() {
@@ -165,7 +165,7 @@ function vDay() {
   <div class="grid"><button data-a="addmeal">+ Registrar refeição</button><button class="ghost" data-a="chat">Falar com o assistente</button></div>
   <div class="card"><h3>Próxima refeição</h3>${nm ? `<p><b>${esc(nm.type)}</b> · ${nm.time}</p><button class="soft sm" data-a="tab" data-k="org">Ver planejamento</button>` : '<p class="muted">Todas as refeições previstas já foram registradas.</p>'}
   ${hs !== null && hs >= 4 ? `<p class="small muted" style="margin-top:10px">Já faz cerca de ${Math.round(hs)}h desde o último registro. Se estiver com fome, vale comer algo — sem precisar esperar o horário.</p>` : ''}</div>
-  <div class="card"><h3>Linha do dia</h3>${S.routine.meals.length ? `<div class="tl">${S.routine.meals.slice().sort((a, b) => a.time.localeCompare(b.time)).map(p => { const r = today.find(m => m.type === p.type); return `<div class="it ${r ? 'done' : ''}"><div class="row"><span><b>${esc(p.type)}</b> <span class="muted">previsto ${p.time}</span></span>${r ? `<span class="chip on">${r.time}</span>` : ''}</div>${r ? `<div class="small muted">${esc(r.foods.join(', ') || 'sem detalhes')}${r.hungerBefore !== '' && r.hungerBefore != null ? ` · fome antes ${r.hungerBefore}/10` : ''}${r.satisfaction !== '' && r.satisfaction != null ? ` · satisfação ${r.satisfaction}/10` : ''}${r.guilt ? ` · culpa ${r.guilt}/10` : ''}</div>` : ''}</div>`; }).join('')}${today.filter(m => !S.routine.meals.find(p => p.type === m.type)).map(r => `<div class="it done"><b>${esc(r.type)}</b> <span class="chip on">${r.time}</span><div class="small muted">${esc(r.foods.join(', '))}</div></div>`).join('')}</div>` : '<p class="muted">Sem rotina definida.</p>'}</div>
+  <div class="card"><h3>Linha do dia</h3>${S.routine.meals.length ? `<div class="tl">${S.routine.meals.slice().sort((a, b) => a.time.localeCompare(b.time)).map(p => { const r = today.find(m => m.type === p.type); return `<div class="it ${r ? 'done' : ''}"><div class="row"><span><b>${esc(p.type)}</b> <span class="muted">previsto ${p.time}</span></span>${r ? `<span class="chip on">${r.time}</span>` : ''}</div>${r ? `<div class="small muted">${esc(r.foods.join(', ') || 'sem detalhes')}${r.hungerBefore !== '' && r.hungerBefore != null ? ` · fome antes ${r.hungerBefore}/10` : ''}${r.satisfaction !== '' && r.satisfaction != null ? ` · satisfação ${r.satisfaction}/10` : ''}${r.guiltDuring ? ` · culpa durante ${r.guiltDuring}/10` : ''}${r.guilt ? ` · culpa depois ${r.guilt}/10` : ''}</div>` : ''}</div>`; }).join('')}${today.filter(m => !S.routine.meals.find(p => p.type === m.type)).map(r => `<div class="it done"><b>${esc(r.type)}</b> <span class="chip on">${r.time}</span><div class="small muted">${esc(r.foods.join(', '))}</div></div>`).join('')}</div>` : '<p class="muted">Sem rotina definida.</p>'}</div>
   <div class="card"><h3>Check-in do dia</h3>${ci ? `<p class="muted">Registrado hoje: humor ${esc(ci.mood)}, cansaço ${ci.tired}/10, fome ${ci.hunger}/10.</p><button class="soft sm" data-a="checkin">Atualizar</button>` : `<p class="muted">Leva menos de um minuto. É opcional.</p><button class="soft" data-a="checkin">Fazer check-in</button>`}</div>
   <div class="card"><h3>Lanche de amanhã</h3><p class="muted">${hasSnack(dstr(addDays(1))) ? 'Você marcou que ele está pronto.' : 'Ainda não marcado.'}</p><button class="soft sm" data-a="snacktoggle">${hasSnack(dstr(addDays(1))) ? 'Desmarcar' : 'Já está pronto'}</button></div>
   <div class="card sand"><h3>Resumo do dia</h3>${daySummary()}</div>`;
@@ -199,9 +199,10 @@ function mealForm(m = {}) {
   <label>Data<input type="date" name="date" value="${m.date || dstr()}"></label>
   <label>Alimentos (toque para marcar)</label><div class="chips">${allFoods().map(f => `<label class="chip ${sel.has(f.n) ? 'on' : ''}" style="cursor:pointer"><input type="checkbox" name="f" value="${esc(f.n)}" ${sel.has(f.n) ? 'checked' : ''} hidden onchange="this.parentNode.classList.toggle('on',this.checked)">${esc(f.n)}</label>`).join('')}</div>
   <label>Outros alimentos / quantidades aproximadas<input name="extra" placeholder="ex.: 1 prato de arroz, suco" value="${esc((m.extra || ''))}"></label>
-  ${rng('hungerBefore', 'Fome antes de comer', m.hungerBefore || 0, '(0 = nenhuma, 10 = muito intensa)')}
+  ${rng('hungerBefore', 'Fome antes de comer', m.hungerBefore || 0)}
   ${rng('satisfaction', 'Satisfação depois', m.satisfaction || 0)}
-  ${rng('guilt', 'Culpa depois de comer', m.guilt || 0, '(0 = nenhuma). Opcional: serve para você enxergar o padrão, não para se cobrar.')}
+  ${rng('guiltDuring', 'Culpa durante a refeição', m.guiltDuring || 0)}
+  ${rng('guilt', 'Culpa depois de comer', m.guilt || 0)}
   <label>Observações<textarea name="note" rows="2">${esc(m.note || '')}</textarea></label>
   <div class="row"><button type="button" class="ghost" data-a="close">Cancelar</button><button>Salvar</button></div></form>`;
 }
@@ -220,7 +221,7 @@ function vHunger() {
 }
 function hungerForm() {
   return `<h2>Como estou agora</h2><form data-form="hunger">
-  ${rng('hunger', 'Fome física', 0, '(0 a 10)')}${rng('craving', 'Vontade de comer')}${rng('fear', 'Medo de sentir fome depois')}
+  ${rng('hunger', 'Fome física', 0)}${rng('craving', 'Vontade de comer')}${rng('fear', 'Medo de sentir fome depois')}
   <details><summary>Saciedade (depois de comer)</summary>${rng('comfort', 'Estômago confortável')}${rng('satisf', 'Satisfação')}${rng('fullness', 'Plenitude')}${rng('discomfort', 'Desconforto físico')}</details>
   <label>Como estou me sentindo?<select name="emotion"><option value="">—</option>${['calma','cansada','ansiosa','estressada','triste','irritada','animada','entediada','outra'].map(e => `<option>${e}</option>`).join('')}</select></label>
   <label>Contexto (onde, com quem, o que aconteceu)<textarea name="context" rows="2"></textarea></label>
@@ -404,7 +405,7 @@ function sheetTabs() {
   const t = (head, rows) => [head, ...rows];
   const plan = Object.entries(S.plan).flatMap(([k, p]) => [[k, p.lunch || '', p.snack || '', p.dinner || '', p.shared ? 'sim' : '', p.easy ? 'sim' : '']]);
   return {
-    'Refeições': t(['data','hora','tipo','alimentos','fome antes (0-10)','satisfação (0-10)','observações','culpa depois (0-10)'], S.meals.map(m => [m.date, m.time, m.type, L(m.foods), m.hungerBefore ?? '', m.satisfaction ?? '', m.note || '', m.guilt ?? ''])),
+    'Refeições': t(['data','hora','tipo','alimentos','fome antes (0-10)','satisfação (0-10)','observações','culpa depois (0-10)','culpa durante (0-10)'], S.meals.map(m => [m.date, m.time, m.type, L(m.foods), m.hungerBefore ?? '', m.satisfaction ?? '', m.note || '', m.guilt ?? '', m.guiltDuring ?? ''])),
     'Fome e saciedade': t(['data','hora','fome','vontade de comer','medo de sentir fome','estômago confortável','satisfação','plenitude','desconforto','emoção','contexto','pensamentos'], S.hunger.map(h => [h.date, h.time, h.hunger, h.craving, h.fear, h.comfort, h.satisf, h.fullness, h.discomfort, h.emotion, h.context, h.thoughts])),
     'Refeições difíceis': t(['data','descrição','perdi o controle','dificuldade de parar','fome física','muito gostosa','medo de fome depois','antes','depois'], S.episodes.map(e => [e.date, e.kind, e.lost, e.stop, e.phys, e.tasty, e.fear, e.before, e.after])),
     'Check-ins': t(['data','humor','disposição','cansaço','fome','estresse','qualidade do dia'], S.checkins.map(c => [c.date, c.mood, c.energy, c.tired, c.hunger, c.stress, c.day])),
@@ -496,7 +497,7 @@ document.addEventListener('submit', e => {
   const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault();
   const d = new FormData(f), v = n => d.get(n), kind = f.dataset.form;
   if (kind === 'meal') {
-    const rec = { id: v('id') || uid(), date: v('date'), type: v('type'), time: v('time'), foods: d.getAll('f'), extra: v('extra'), note: v('note'), hungerBefore: +v('hungerBefore'), satisfaction: +v('satisfaction'), guilt: +v('guilt') };
+    const rec = { id: v('id') || uid(), date: v('date'), type: v('type'), time: v('time'), foods: d.getAll('f'), extra: v('extra'), note: v('note'), hungerBefore: +v('hungerBefore'), satisfaction: +v('satisfaction'), guilt: +v('guilt'), guiltDuring: +v('guiltDuring') };
     if (rec.extra) rec.foods = [...rec.foods, rec.extra];
     const i = S.meals.findIndex(m => m.id === rec.id); if (i >= 0) S.meals[i] = rec; else S.meals.push(rec); closeSheet();
   }
